@@ -1862,31 +1862,33 @@ function switchEvidenciaTab(name,el){
 }
 function renderEvidenciaPovysenia(){
   const el=document.getElementById('ev-povysenia');if(!el)return;
-  const rows=[];
+  const items=[];
   Object.entries(pozicieHistory).forEach(([name,hist])=>{
     hist.forEach((h,i)=>{
       if(h.type!=='povysenie')return;
       const _safe=name.replace(/'/g,"\'");
       const _key='pov_'+name+'_'+i;
       const _note=(evidenciaPoznamky[_key]||'').replace(/"/g,'&quot;');
-      rows.push(`<tr><td>${name}</td><td>${h.date}</td><td><span class="pos ${posClass(h.fromPos)}">${h.fromPos}</span></td><td><span class="pos ${posClass(h.toPos)}">${h.toPos}</span></td><td><input type="text" value="${_note}" onchange="saveEvPoznamka('${_key}',this.value)" style="width:100%;border:1px solid var(--gray2);border-radius:4px;padding:3px 6px;font-size:11px;background:transparent"></td><td><button class="btn btn-sm btn-danger" onclick="deletePoziciaRow('${_safe}',${i})">✕</button></td></tr>`);
+      items.push({date:h.date||'',html:`<tr><td>${name}</td><td>${h.date}</td><td><span class="pos ${posClass(h.fromPos)}">${h.fromPos}</span></td><td><span class="pos ${posClass(h.toPos)}">${h.toPos}</span></td><td><input type="text" value="${_note}" onchange="saveEvPoznamka('${_key}',this.value)" style="width:100%;border:1px solid var(--gray2);border-radius:4px;padding:3px 6px;font-size:11px;background:transparent"></td><td><button class="btn btn-sm btn-danger" onclick="deletePoziciaRow('${_safe}',${i})">✕</button></td></tr>`});
     });
   });
-  el.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Meno</th><th>Dátum</th><th>Z poz.</th><th>Na poz.</th><th>Poznámka</th><th></th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>':'<div class="empty"><div class="big">📈</div>Žiadne povýšenia.</div>';
+  items.sort((a,b)=>b.date.localeCompare(a.date)); // najnovšie hore
+  el.innerHTML=items.length?'<div class="table-wrap"><table><thead><tr><th>Meno</th><th>Dátum</th><th>Z poz.</th><th>Na poz.</th><th>Poznámka</th><th></th></tr></thead><tbody>'+items.map(x=>x.html).join('')+'</tbody></table></div>':'<div class="empty"><div class="big">📈</div>Žiadne povýšenia.</div>';
 }
 function renderEvidenciaZnizenia(){
   const el=document.getElementById('ev-znizenia');if(!el)return;
-  const rows=[];
+  const items=[];
   Object.entries(pozicieHistory).forEach(([name,hist])=>{
     hist.forEach((h,i)=>{
       if(h.type!=='znizenie')return;
       const _safe=name.replace(/'/g,"\'");
       const _key='zni_'+name+'_'+i;
       const _note=(evidenciaPoznamky[_key]||'').replace(/"/g,'&quot;');
-      rows.push(`<tr><td>${name}</td><td>${h.date}</td><td><span class="pos ${posClass(h.fromPos)}">${h.fromPos}</span></td><td><span class="pos ${posClass(h.toPos)}">${h.toPos}</span></td><td><input type="text" value="${_note}" onchange="saveEvPoznamka('${_key}',this.value)" style="width:100%;border:1px solid var(--gray2);border-radius:4px;padding:3px 6px;font-size:11px;background:transparent"></td><td><button class="btn btn-sm btn-danger" onclick="deletePoziciaRow('${_safe}',${i})">✕</button></td></tr>`);
+      items.push({date:h.date||'',html:`<tr><td>${name}</td><td>${h.date}</td><td><span class="pos ${posClass(h.fromPos)}">${h.fromPos}</span></td><td><span class="pos ${posClass(h.toPos)}">${h.toPos}</span></td><td><input type="text" value="${_note}" onchange="saveEvPoznamka('${_key}',this.value)" style="width:100%;border:1px solid var(--gray2);border-radius:4px;padding:3px 6px;font-size:11px;background:transparent"></td><td><button class="btn btn-sm btn-danger" onclick="deletePoziciaRow('${_safe}',${i})">✕</button></td></tr>`});
     });
   });
-  el.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Meno</th><th>Dátum</th><th>Z poz.</th><th>Na poz.</th><th>Poznámka</th><th></th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>':'<div class="empty"><div class="big">📉</div>Žiadne zníženia.</div>';
+  items.sort((a,b)=>b.date.localeCompare(a.date)); // najnovšie hore
+  el.innerHTML=items.length?'<div class="table-wrap"><table><thead><tr><th>Meno</th><th>Dátum</th><th>Z poz.</th><th>Na poz.</th><th>Poznámka</th><th></th></tr></thead><tbody>'+items.map(x=>x.html).join('')+'</tbody></table></div>':'<div class="empty"><div class="big">📉</div>Žiadne zníženia.</div>';
 }
 function renderEvidenciaNapomenutia(){
   const el=document.getElementById('ev-napomenutia');if(!el)return;
@@ -3662,10 +3664,6 @@ async function tfInit(){
     computeEvalPeople();
     // Obnov napomenutia, ktoré predchádzajúca verzia nesprávne auto-zavrela
     restoreAutoResolvedWarnings();
-    // Vyčisti auto-vytvorené záznamy povýšenia na C (spôsobovali falošný grace)
-    cleanupAutoCreatedPozicieHistory();
-    // Vyčisti aj falošné povýšenia, kde osoba bola C už predtým (napr. Samuel Dzúrik)
-    cleanupBogusPozicieHistory();
   }
   renderKarieraTable();
   renderEvidencia();
