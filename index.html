@@ -1073,8 +1073,7 @@ function restoreAutoResolvedWarnings(){
     showToast('Obnovených '+changed+' napomenutí, ktoré boli automaticky zrušené. Zruš ich ručne cez tlačidlo.','success');
   }
 }
-// VYČISTÍ auto-vytvorené záznamy povýšenia (autoCreated=true), ktoré predchádzajúca verzia pridala
-// pre existujúcich C ľudí a spôsobila falošný grace stav.
+// VYČISTÍ auto-vytvorené záznamy povýšenia (autoCreated=true).
 function cleanupAutoCreatedPozicieHistory(){
   if(currentUserRole!=='admin')return;
   if(!pozicieHistory||typeof pozicieHistory!=='object')return;
@@ -1093,6 +1092,81 @@ function cleanupAutoCreatedPozicieHistory(){
     tfSave('tf_pozicie',pozicieHistory);
     showToast('Vyčistených '+removed+' auto-vytvorených záznamov povýšenia.','success');
   }
+}
+// Ak má osoba v histórii "povýšenie na C" s dátumom, ale v NETTO importoch sa už predtým objavuje ako C,
+// záznam je falošný (nemohli byť povýšení, keď už C boli). Taký záznam odstráni.
+function cleanupBogusPozicieHistory(){
+  if(currentUserRole!=='admin')return;
+  if(!pozicieHistory||typeof pozicieHistory!=='object')return;
+  if(!Array.isArray(imports)||!imports.length)return;
+  const sortedImports=[...imports].sort((a,b)=>a.key.localeCompare(b.key));
+  let removed=0;
+  for(const name of Object.keys(pozicieHistory)){
+    const arr=pozicieHistory[name];
+    if(!Array.isArray(arr))continue;
+    const filtered=arr.filter(e=>{
+      if(!e||e.toPos!=='C'||!e.date)return true;
+      let earliestAsC=null;
+      for(const imp of sortedImports){
+        const match=(imp.people||[]).find(p=>p.name===name);
+        if(match&&match.pos==='C'){earliestAsC=imp.key;break;}
+      }
+      if(!earliestAsC)return true;
+      const entryMonth=e.date.slice(0,7);
+      // Ak najstaršie netto C je PRED mesiacom povýšenia → bogus
+      if(earliestAsC<entryMonth)return false;
+      return true;
+    });
+    if(filtered.length!==arr.length){
+      removed+=(arr.length-filtered.length);
+      if(filtered.length===0)delete pozicieHistory[name];
+      else pozicieHistory[name]=filtered;
+    }
+  }
+  if(removed>0){
+    tfSave('tf_pozicie',pozicieHistory);
+    showToast('Vyčistených '+removed+' nesprávnych záznamov povýšenia na C.','success');
+  }
+}
+// Vráti dátum poslednej demotion na TR (z inej pozície).
+// 1) Skúsi manuálny záznam z pozicieHistory
+// 2) Fallback: nájde v NETTO importoch prvý mesiac, kde je osoba TR PO tom, čo bola C/vyššie.
+function getTRDemotionDate(name){
+  // Normalizovaný lookup v pozicieHistory (tolerantný na whitespace/case pre istotu)
+  let hist=pozicieHistory[name]||[];
+  if(!hist.length){
+    const norm=String(name).trim().toLowerCase();
+    for(const k of Object.keys(pozicieHistory)){
+      if(String(k).trim().toLowerCase()===norm){hist=pozicieHistory[k];break;}
+    }
+  }
+  if(hist&&hist.length){
+    // Akýkoľvek záznam, kde toPos='TR' a je dátum → demotion (tolerantné na case/whitespace)
+    const dems=hist.filter(e=>{
+      if(!e||!e.date)return false;
+      const to=String(e.toPos||'').trim().toUpperCase();
+      const fr=String(e.fromPos||'').trim().toUpperCase();
+      return to==='TR'&&fr!=='TR';
+    }).slice().sort((a,b)=>b.date.localeCompare(a.date));
+    if(dems.length)return dems[0].date;
+  }
+  // Fallback z importov
+  if(!Array.isArray(imports)||!imports.length)return null;
+  const higherPositions=['C','SC','TL','EM','SM','MD','SD','P','VIP I','VIP II','VIP III','VIP IV'];
+  const sortedAsc=[...imports].sort((a,b)=>a.key.localeCompare(b.key));
+  let wasHigher=false;
+  for(const imp of sortedAsc){
+    const match=(imp.people||[]).find(p=>p.name===name);
+    if(!match)continue;
+    if(higherPositions.includes(match.pos)){
+      wasHigher=true;
+    } else if(match.pos==='TR'&&wasHigher){
+      // Prvý TR po predchádzajúcej vyššej pozícii → dátum pádu
+      const [y,m]=imp.key.split('-').map(Number);
+      if(y&&m)return y+'-'+String(m).padStart(2,'0')+'-01';
+    }
+  }
+  return null;
 }
 
 function computeEvalPeople(){
@@ -1119,19 +1193,25 @@ function computeEvalPeople(){
       // Inak (C+): zostáva netto
     }
   }
-  // 2) Pre každú osobu zosumarizuj FJ podľa zdroja (TR=brutto, C+=netto) cez Q.
-  //    Pre TR osoby aj kumulatívny historický brutto súčet (cez VŠETKY importy).
+  // 2) Pre každú osobu zosumarizuj FJ podľa zdroja:
+  //    - TR prvýkrát (žiadna demotion) → BRUTTO (400 BRUTTO kumulatívne na povýšenie)
+  //    - TR vrátený z vyššej pozície → NETTO (400 NETTO od dátumu pádu)
+  //    - C+ → NETTO
   evalPeople=Array.from(baseMap.values()).map(p=>{
-    const usesBrutto=(p.pos==='TR');
+    const isTR=(p.pos==='TR');
+    const demotionDate=isTR?getTRDemotionDate(p.name):null;
+    const isReturningTR=isTR&&!!demotionDate;
+    const isFirstTimeTR=isTR&&!demotionDate;
+    const usesBrutto=isFirstTimeTR; // iba prvoTR
     let totalOwn=0,totalGroup=0,totalHist=0;
     usedImports.forEach(imp=>{
       const arr=usesBrutto?(imp.peopleBrutto||[]):(imp.people||[]);
       const match=arr.find(x=>x.name===p.name);
       if(match){totalOwn+=match.ownFJ||0;totalGroup+=match.groupFJ||0;totalHist=Math.max(totalHist,match.histFJ||0);}
     });
-    // Kumulatívne historické BRUTTO (pre TR → C kontrolu povýšenia)
+    // Kumulatívne BRUTTO pre prvoTR (celá história)
     let cumulativeBrutto=null;
-    if(usesBrutto){
+    if(isFirstTimeTR){
       cumulativeBrutto=0;
       for(const imp of imports){
         const arr=imp.peopleBrutto||[];
@@ -1139,7 +1219,19 @@ function computeEvalPeople(){
         if(match)cumulativeBrutto+=match.ownFJ||0;
       }
     }
-    return{...p,ownFJ:totalOwn,groupFJ:totalGroup,histFJ:totalHist,_months:usedImports.length,isBrutto:usesBrutto,cumulativeBrutto};
+    // Kumulatívne NETTO od dátumu pádu pre vráteného TR
+    let cumulativeNettoSinceDemotion=null;
+    if(isReturningTR){
+      cumulativeNettoSinceDemotion=0;
+      const demMonth=demotionDate.slice(0,7);
+      for(const imp of imports){
+        if(imp.key<demMonth)continue;
+        const arr=imp.people||[];
+        const match=arr.find(x=>x.name===p.name);
+        if(match)cumulativeNettoSinceDemotion+=match.ownFJ||0;
+      }
+    }
+    return{...p,ownFJ:totalOwn,groupFJ:totalGroup,histFJ:totalHist,_months:usedImports.length,isBrutto:usesBrutto,cumulativeBrutto,isReturningTR,returningTRDate:demotionDate,cumulativeNettoSinceDemotion};
   });
   evalPeople.forEach(p=>{
     const directs=evalPeople.filter(x=>x.manager===p.name);
@@ -1352,16 +1444,22 @@ function checkPromotionSC(p){
 function evalPromoTo(p,nextPos){
   const nk=getKariera(nextPos);if(!nk)return{canPromote:false,nextPos};
   if(nextPos==='C'){
-    // TR → C: kumulatívna BRUTTO produkcia ≥ 400 FJ (z dvojitého importu).
-    // Ak nemáme brutto dáta (osoba nie je v žiadnom brutto reporte), fallback na manuálnu kontrolu.
-    const requiredBrutto=400;
-    if(p.isBrutto && typeof p.cumulativeBrutto==='number'){
-      if(p.cumulativeBrutto>=requiredBrutto){
-        return{canPromote:true,nextPos,issues:[],note:'Historicky BRUTTO '+p.cumulativeBrutto.toFixed(2)+' FJ ≥ '+requiredBrutto};
+    const required=400;
+    // Vrátený TR (po páde z vyššej pozície): 400 NETTO od dátumu pádu
+    if(p.isReturningTR&&typeof p.cumulativeNettoSinceDemotion==='number'){
+      if(p.cumulativeNettoSinceDemotion>=required){
+        return{canPromote:true,nextPos,issues:[],note:'NETTO od pádu '+formatDmy(p.returningTRDate)+': '+p.cumulativeNettoSinceDemotion.toFixed(2)+' ≥ '+required};
       }
-      return{canPromote:false,nextPos,issues:['BRUTTO hist.: '+p.cumulativeBrutto.toFixed(2)+'/'+requiredBrutto],note:'Potrebných '+requiredBrutto+' FJ BRUTTO kumulatívne'};
+      return{canPromote:false,nextPos,issues:['NETTO od pádu: '+p.cumulativeNettoSinceDemotion.toFixed(2)+'/'+required],note:'Potrebných '+required+' FJ NETTO od pádu '+formatDmy(p.returningTRDate)};
     }
-    // Žiadne brutto dáta — manuálna kontrola cez tlačidlo
+    // Prvoráz TR: 400 BRUTTO kumulatívne
+    if(p.isBrutto&&typeof p.cumulativeBrutto==='number'){
+      if(p.cumulativeBrutto>=required){
+        return{canPromote:true,nextPos,issues:[],note:'Historicky BRUTTO '+p.cumulativeBrutto.toFixed(2)+' FJ ≥ '+required};
+      }
+      return{canPromote:false,nextPos,issues:['BRUTTO hist.: '+p.cumulativeBrutto.toFixed(2)+'/'+required],note:'Potrebných '+required+' FJ BRUTTO kumulatívne'};
+    }
+    // Žiadne dáta — manuálna kontrola cez tlačidlo
     return{canPromote:null,nextPos,brutoCheck:true};
   }
   const issues=[];
@@ -1683,7 +1781,7 @@ function renderEvaluation(){
         : 'Nevyhodnocuje sa.';
       _ownFjCell=`<span class="fj-cell fj-neutral" data-tip="${_tipEsc(_graceTip)}" title="${_tipEsc(_graceTip)}" style="cursor:help">${p.ownFJ.toFixed(2)}</span>`;
     } else if(p.isBrutto){
-      // TR - BRUTTO režim
+      // TR - BRUTTO režim (prvoráz)
       const _cum=(typeof p.cumulativeBrutto==='number')?p.cumulativeBrutto:0;
       const _need=400;
       const _remaining=Math.max(0,_need-_cum);
@@ -1694,6 +1792,19 @@ function renderEvaluation(){
       const _cls=_cum>=_need?'fj-ok':'fj-neutral';
       _ownFjCell='<span class="fj-cell '+_cls+'" data-tip="'+_tipEsc(_bruttoTip)+'" title="'+_tipEsc(_bruttoTip)+'" style="cursor:help">'+p.ownFJ.toFixed(2)+'</span>'+
         ' <span class="badge badge-orange" style="font-size:9px;margin-left:3px;vertical-align:middle">BRUTTO</span>';
+    } else if(p.isReturningTR){
+      // TR - vrátený z vyššej pozície, 400 NETTO od pádu
+      const _cum=(typeof p.cumulativeNettoSinceDemotion==='number')?p.cumulativeNettoSinceDemotion:0;
+      const _need=400;
+      const _remaining=Math.max(0,_need-_cum);
+      const _tip='Vlastné FJ – NETTO (vrátený TR)\n'
+        +'Od pádu: '+formatDmy(p.returningTRDate)+'\n'
+        +'Plávajúci Q (3m): '+p.ownFJ.toFixed(2)+' FJ NETTO\n'
+        +'Kumulatívne od pádu: '+_cum.toFixed(2)+' / '+_need+' FJ NETTO\n'
+        +(_cum>=_need?'✓ Spĺňa na povýšenie späť na C':'Chýba: '+_remaining.toFixed(2)+' FJ na povýšenie späť na C');
+      const _cls=_cum>=_need?'fj-ok':'fj-neutral';
+      _ownFjCell='<span class="fj-cell '+_cls+'" data-tip="'+_tipEsc(_tip)+'" title="'+_tipEsc(_tip)+'" style="cursor:help">'+p.ownFJ.toFixed(2)+'</span>'+
+        ' <span class="badge badge-blue" style="font-size:9px;margin-left:3px;vertical-align:middle">NETTO (po páde)</span>';
     } else {
       const _extra=(coef<1 && currentUserRole==='admin')?`zľava ${Math.round(coef*100)}%`:'';
       _ownFjCell=fjCell(p.ownFJ,effFJ,'Vlastné FJ',_extra);
@@ -3553,6 +3664,8 @@ async function tfInit(){
     restoreAutoResolvedWarnings();
     // Vyčisti auto-vytvorené záznamy povýšenia na C (spôsobovali falošný grace)
     cleanupAutoCreatedPozicieHistory();
+    // Vyčisti aj falošné povýšenia, kde osoba bola C už predtým (napr. Samuel Dzúrik)
+    cleanupBogusPozicieHistory();
   }
   renderKarieraTable();
   renderEvidencia();
