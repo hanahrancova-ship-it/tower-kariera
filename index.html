@@ -1070,30 +1070,24 @@ function getCGraceInfo(p){
   return{inGrace:(new Date())<until, until, firstC};
 }
 
-// Auto-rieši napomenutia: podľa kariérneho dodatku sa napomenutie ruší, keď osoba opäť spĺňa podmienky.
-// Volá sa po computeEvalPeople. Mení dáta len ak je admin.
-function autoResolveWarningsForMetConditions(){
+// OBNOVÍ napomenutia, ktoré predchádzajúca verzia nesprávne zavrela ako "Auto: osoba opäť spĺňa štatút".
+// Zruší flag resolved + autoResolved, vráti ich na status 'active'. Beží raz, idempotentne.
+function restoreAutoResolvedWarnings(){
   if(currentUserRole!=='admin')return;
   if(!Array.isArray(warnings)||!warnings.length)return;
-  if(!Array.isArray(evalPeople)||!evalPeople.length)return;
-  let changed=false;
+  let changed=0;
   for(const w of warnings){
-    if(w.status!=='active')continue;
-    const p=evalPeople.find(x=>x.name===w.person);
-    if(!p)continue;
-    const s=checkStatus(p);
-    if(s.grace)continue; // grace neráta
-    if(s.ok){
-      w.status='resolved';
-      w.resolvedDate=todayISO();
-      w.resolvedNote='Auto: osoba opäť spĺňa štatút';
-      w.autoResolved=true;
-      changed=true;
+    if(w.autoResolved===true&&w.status==='resolved'){
+      w.status='active';
+      delete w.resolvedDate;
+      delete w.resolvedNote;
+      delete w.autoResolved;
+      changed++;
     }
   }
-  if(changed){
+  if(changed>0){
     tfSave('tf_warnings',warnings);
-    showToast('Automaticky zrušené napomenutia pre osoby, ktoré znova spĺňajú štatút.','success');
+    showToast('Obnovených '+changed+' napomenutí, ktoré boli automaticky zrušené. Zruš ich ručne cez tlačidlo.','success');
   }
 }
 
@@ -3588,8 +3582,8 @@ async function tfInit(){
     selectedImportKey=sorted[0].key;
     people=sorted[0].people;
     computeEvalPeople();
-    // Auto-rieš napomenutia pre osoby, ktoré znova spĺňajú štatút (podľa kariérneho dodatku)
-    autoResolveWarningsForMetConditions();
+    // Obnov napomenutia, ktoré predchádzajúca verzia nesprávne auto-zavrela
+    restoreAutoResolvedWarnings();
   }
   renderKarieraTable();
   renderEvidencia();
