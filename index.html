@@ -1651,8 +1651,20 @@ function renderEvaluation(){
     else{cestaCell='<span class="badge badge-gray" style="cursor:pointer;opacity:0.5" onclick="openCestaModal(\''+ _cestaSafe +'\')">– Nastaviť</span>';}
     if(hasHistProtection(p.histFJ))extras.push(`<span class="tf-admin-only" style="font-size:9px;color:var(--blue);font-weight:700">≥18k</span>`);
     if(coef<1)extras.push(`<span class="tf-admin-only" style="font-size:9px;color:var(--blue);font-weight:700">${Math.round((1-coef)*100)}%↓</span>`);
+    // Vizuálna náveta: ak má aktívne napomenutie a teraz už znova spĺňa štatút,
+    // zobrazíme ako "napomenutie k zrušeniu" (nie "Znížiť"). Dáta sa nedotýkame —
+    // napomenutie zostáva aktívne, dokiaľ ho admin nekliknutím manuálne nezatvorí.
+    const _suggestCancel=aw && s.ok && !s.grace;
     let napomCell='<span style="font-size:11px;color:var(--gray3)">–</span>';
-    if(aw){const dots=[0,1,2].map(i=>{let cls='free';if(i<ms)cls='used';else if(i===ms&&ms<3)cls='half';return`<span class="napom-m ${cls}"></span>`;}).join('');const _rText=aw.reason==='fj'?'FJ':aw.reason==='pb'?'PB':aw.reason==='pb_podriadeny'?'PB (podr.)':'FJ+PB';napomCell=`<div style="display:flex;flex-direction:column;gap:3px"><span class="badge ${ms>=3?'badge-red':ms>=2?'badge-red':'badge-orange'}" style="font-size:10px">${ms+1}/3 mes.</span><span class="napom-dot">${dots}</span><span style="font-size:9px;color:var(--gray3)">Dôvod: ${_rText}</span>${ms>=3?'<span class="badge badge-red" style="font-size:9px">⚠ ZNÍŽIŤ</span>':''}</div>`;}
+    if(aw){
+      const dots=[0,1,2].map(i=>{let cls='free';if(i<ms)cls='used';else if(i===ms&&ms<3)cls='half';return`<span class="napom-m ${cls}"></span>`;}).join('');
+      const _rText=aw.reason==='fj'?'FJ':aw.reason==='pb'?'PB':aw.reason==='pb_podriadeny'?'PB (podr.)':'FJ+PB';
+      if(_suggestCancel){
+        napomCell='<div style="display:flex;flex-direction:column;gap:3px;opacity:0.75"><span class="badge badge-gray" style="font-size:10px;text-decoration:line-through">'+(ms+1)+'/3 mes.</span><span style="font-size:10px;color:#1b5e20;font-weight:600">✓ spĺňa – k zrušeniu</span><span style="font-size:9px;color:var(--gray3)">Dôvod: '+_rText+'</span></div>';
+      } else {
+        napomCell=`<div style="display:flex;flex-direction:column;gap:3px"><span class="badge ${ms>=3?'badge-red':ms>=2?'badge-red':'badge-orange'}" style="font-size:10px">${ms+1}/3 mes.</span><span class="napom-dot">${dots}</span><span style="font-size:9px;color:var(--gray3)">Dôvod: ${_rText}</span>${ms>=3?'<span class="badge badge-red" style="font-size:9px">⚠ ZNÍŽIŤ</span>':''}</div>`;
+      }
+    }
     let promoCell='<span style="color:var(--gray3);font-size:11px">–</span>';
     if(pr.brutoCheck)promoCell='<span class="badge badge-orange" style="font-size:9px">C–brutto⚠</span>';
     else if(pr.canPromote===true)promoCell=`<span class="badge badge-blue" style="font-size:10px">→${pr.nextPos}✓</span>`;
@@ -1667,6 +1679,8 @@ function renderEvaluation(){
       const _tip=(currentUserRole==='admin')?_graceTipAdmin:_graceTipUser;
       const _inlineDate=(currentUserRole==='admin')?'<div class="tf-admin-only" style="font-size:10px;color:var(--gray4);margin-top:3px;font-weight:600">do '+formatDmy(s.graceUntil)+'</div>':'';
       statusBadge='<div><span class="badge badge-gray" title="'+_tip+'" style="cursor:help">Nevyhodnocuje sa</span>'+_inlineDate+'</div>';
+    } else if(_suggestCancel){
+      statusBadge='<span class="badge badge-green" title="Osoba znova spĺňa podmienky – napomenutie treba manuálne zrušiť (klik na ⋮ → Zrušiť napomenutie)." style="cursor:help">✓ Spĺňa <span style="opacity:0.8;font-weight:500">(napomenutie k zrušeniu)</span></span>';
     } else {
       statusBadge=aw&&ms>=3?'<span class="badge badge-red">⚠Znížiť</span>':aw?`<span class="badge badge-red">Napomenutý k ${formatWarnDateShort(aw.date)}</span>`:s.ok?'<span class="badge badge-green">OK</span>':'<span class="badge badge-orange">Nesplnené</span>';
     }
@@ -1712,11 +1726,19 @@ function renderEvaluation(){
       actionCell = '<div class="tf-admin-only" style="margin-bottom:6px;padding:6px 8px;background:#E6F1FB;border:1px solid #B4D2F0;border-radius:6px;font-size:10px;color:#0d4b8c;line-height:1.3;text-align:left"><strong>⬆ Povýšiť na '+_target+'</strong></div>' + actionCell;
     }
     // Pripravený na zníženie (admin) — červený box pri osobe (napomenutie 3/3)
-    if(aw && ms>=3 && !isOwner(p.name)){
-      actionCell = '<div class="tf-admin-only" style="margin-bottom:6px;padding:6px 8px;background:#FCEBEB;border:1px solid #F4B6B6;border-radius:6px;font-size:10px;color:#A32D2D;line-height:1.3;text-align:left"><strong>⬇ Znížiť pozíciu</strong></div>' + actionCell;
+    // Výnimka: ak osoba teraz spĺňa, Znížiť nezobrazujeme (treba zrušiť napomenutie, nie znížiť).
+    if(aw && ms>=3 && !isOwner(p.name) && !_suggestCancel){
+      // Cieľová pozícia pri znížení — najbližšia nižšia v rámci jeho kariérnej cesty
+      const _demotionTarget=(_ci>=0&&_ci<_path.length-1)?_path[_ci+1]:'TR';
+      actionCell = '<div class="tf-admin-only" style="margin-bottom:6px;padding:6px 8px;background:#FCEBEB;border:1px solid #F4B6B6;border-radius:6px;font-size:10px;color:#A32D2D;line-height:1.3;text-align:left"><strong>⬇ Znížiť na '+_demotionTarget+'</strong></div>' + actionCell;
+    }
+    // Zelený box „Napomenutie zrušiť" keď osoba spĺňa s aktívnym napomenutím (manuálne cez menu)
+    if(_suggestCancel && !isOwner(p.name)){
+      actionCell = '<div class="tf-admin-only" style="margin-bottom:6px;padding:6px 8px;background:#e8f5e9;border:1px solid #a5d6a7;border-radius:6px;font-size:10px;color:#1b5e20;line-height:1.3;text-align:left"><strong>✓ Napomenutie zrušiť</strong><br>Osoba znova spĺňa. Klik ⋮ → Zrušiť napomenutie.</div>' + actionCell;
     }
     // Akékoľvek aktívne napomenutie podfarbí riadok (aj keď momentálne plní vlastné FJ — napr. PB napomenutie).
-    const rowCls=s.grace?'eval-row-ok':(aw&&ms>=3?'eval-row-danger':aw?'eval-row-warn':!s.ok?'eval-row-fail':(pr.canPromote===true||(pr.multiPath&&pr.paths?.length))?'eval-row-promo':'eval-row-ok');
+    // Výnimka: ak osoba spĺňa (_suggestCancel), riadok je zelený/OK.
+    const rowCls=s.grace?'eval-row-ok':_suggestCancel?'eval-row-ok':(aw&&ms>=3?'eval-row-danger':aw?'eval-row-warn':!s.ok?'eval-row-fail':(pr.canPromote===true||(pr.multiPath&&pr.paths?.length))?'eval-row-promo':'eval-row-ok');
     const useGroupFJ=['EM','SM','MD','SD','P'].includes(p.pos);
     if(_posChanged){
       let dashes='';
@@ -1860,6 +1882,31 @@ function switchEvidenciaTab(name,el){
     if(d)d.style.display=(t===name)?'block':'none';
   });
 }
+// Stav zoradenia (default: desc = najnovšie hore)
+let evSortState={povysenia:'desc',znizenia:'desc',napomenutia:'desc'};
+function toggleEvSort(section){
+  evSortState[section]=evSortState[section]==='desc'?'asc':'desc';
+  renderEvidencia();
+}
+function _evSortIcon(section){
+  const s=evSortState[section];
+  return s==='desc'?' <span style="opacity:0.7;font-size:10px">▼</span>':' <span style="opacity:0.7;font-size:10px">▲</span>';
+}
+function _parseEvDate(d){
+  if(!d)return 0;
+  // Skús ISO formát YYYY-MM-DD
+  const iso=String(d).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if(iso)return new Date(parseInt(iso[1]),parseInt(iso[2])-1,parseInt(iso[3])).getTime();
+  // Skús DD.MM.YYYY alebo DD.MM.YY
+  const sl=String(d).match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/);
+  if(sl){
+    let y=parseInt(sl[3]);
+    if(y<100)y+=2000;
+    return new Date(y,parseInt(sl[2])-1,parseInt(sl[1])).getTime();
+  }
+  const t=new Date(d).getTime();
+  return isNaN(t)?0:t;
+}
 function renderEvidenciaPovysenia(){
   const el=document.getElementById('ev-povysenia');if(!el)return;
   const items=[];
@@ -1869,11 +1916,13 @@ function renderEvidenciaPovysenia(){
       const _safe=name.replace(/'/g,"\'");
       const _key='pov_'+name+'_'+i;
       const _note=(evidenciaPoznamky[_key]||'').replace(/"/g,'&quot;');
-      items.push({date:h.date||'',html:`<tr><td>${name}</td><td>${h.date}</td><td><span class="pos ${posClass(h.fromPos)}">${h.fromPos}</span></td><td><span class="pos ${posClass(h.toPos)}">${h.toPos}</span></td><td><input type="text" value="${_note}" onchange="saveEvPoznamka('${_key}',this.value)" style="width:100%;border:1px solid var(--gray2);border-radius:4px;padding:3px 6px;font-size:11px;background:transparent"></td><td><button class="btn btn-sm btn-danger" onclick="deletePoziciaRow('${_safe}',${i})">✕</button></td></tr>`});
+      items.push({date:h.date||'',_t:_parseEvDate(h.date),html:`<tr><td>${name}</td><td>${h.date}</td><td><span class="pos ${posClass(h.fromPos)}">${h.fromPos}</span></td><td><span class="pos ${posClass(h.toPos)}">${h.toPos}</span></td><td><input type="text" value="${_note}" onchange="saveEvPoznamka('${_key}',this.value)" style="width:100%;border:1px solid var(--gray2);border-radius:4px;padding:3px 6px;font-size:11px;background:transparent"></td><td><button class="btn btn-sm btn-danger" onclick="deletePoziciaRow('${_safe}',${i})">✕</button></td></tr>`});
     });
   });
-  items.sort((a,b)=>b.date.localeCompare(a.date)); // najnovšie hore
-  el.innerHTML=items.length?'<div class="table-wrap"><table><thead><tr><th>Meno</th><th>Dátum</th><th>Z poz.</th><th>Na poz.</th><th>Poznámka</th><th></th></tr></thead><tbody>'+items.map(x=>x.html).join('')+'</tbody></table></div>':'<div class="empty"><div class="big">📈</div>Žiadne povýšenia.</div>';
+  const dir=evSortState.povysenia==='desc'?-1:1;
+  items.sort((a,b)=>(a._t-b._t)*dir);
+  const dateHdr='<th style="cursor:pointer;user-select:none" onclick="toggleEvSort(\'povysenia\')" title="Klik pre zoradenie">Dátum'+_evSortIcon('povysenia')+'</th>';
+  el.innerHTML=items.length?'<div class="table-wrap"><table><thead><tr><th>Meno</th>'+dateHdr+'<th>Z poz.</th><th>Na poz.</th><th>Poznámka</th><th></th></tr></thead><tbody>'+items.map(x=>x.html).join('')+'</tbody></table></div>':'<div class="empty"><div class="big">📈</div>Žiadne povýšenia.</div>';
 }
 function renderEvidenciaZnizenia(){
   const el=document.getElementById('ev-znizenia');if(!el)return;
@@ -1884,15 +1933,18 @@ function renderEvidenciaZnizenia(){
       const _safe=name.replace(/'/g,"\'");
       const _key='zni_'+name+'_'+i;
       const _note=(evidenciaPoznamky[_key]||'').replace(/"/g,'&quot;');
-      items.push({date:h.date||'',html:`<tr><td>${name}</td><td>${h.date}</td><td><span class="pos ${posClass(h.fromPos)}">${h.fromPos}</span></td><td><span class="pos ${posClass(h.toPos)}">${h.toPos}</span></td><td><input type="text" value="${_note}" onchange="saveEvPoznamka('${_key}',this.value)" style="width:100%;border:1px solid var(--gray2);border-radius:4px;padding:3px 6px;font-size:11px;background:transparent"></td><td><button class="btn btn-sm btn-danger" onclick="deletePoziciaRow('${_safe}',${i})">✕</button></td></tr>`});
+      items.push({date:h.date||'',_t:_parseEvDate(h.date),html:`<tr><td>${name}</td><td>${h.date}</td><td><span class="pos ${posClass(h.fromPos)}">${h.fromPos}</span></td><td><span class="pos ${posClass(h.toPos)}">${h.toPos}</span></td><td><input type="text" value="${_note}" onchange="saveEvPoznamka('${_key}',this.value)" style="width:100%;border:1px solid var(--gray2);border-radius:4px;padding:3px 6px;font-size:11px;background:transparent"></td><td><button class="btn btn-sm btn-danger" onclick="deletePoziciaRow('${_safe}',${i})">✕</button></td></tr>`});
     });
   });
-  items.sort((a,b)=>b.date.localeCompare(a.date)); // najnovšie hore
-  el.innerHTML=items.length?'<div class="table-wrap"><table><thead><tr><th>Meno</th><th>Dátum</th><th>Z poz.</th><th>Na poz.</th><th>Poznámka</th><th></th></tr></thead><tbody>'+items.map(x=>x.html).join('')+'</tbody></table></div>':'<div class="empty"><div class="big">📉</div>Žiadne zníženia.</div>';
+  const dir=evSortState.znizenia==='desc'?-1:1;
+  items.sort((a,b)=>(a._t-b._t)*dir);
+  const dateHdr='<th style="cursor:pointer;user-select:none" onclick="toggleEvSort(\'znizenia\')" title="Klik pre zoradenie">Dátum'+_evSortIcon('znizenia')+'</th>';
+  el.innerHTML=items.length?'<div class="table-wrap"><table><thead><tr><th>Meno</th>'+dateHdr+'<th>Z poz.</th><th>Na poz.</th><th>Poznámka</th><th></th></tr></thead><tbody>'+items.map(x=>x.html).join('')+'</tbody></table></div>':'<div class="empty"><div class="big">📉</div>Žiadne zníženia.</div>';
 }
 function renderEvidenciaNapomenutia(){
   const el=document.getElementById('ev-napomenutia');if(!el)return;
-  const sorted=[...warnings].sort((a,b)=>new Date(b.date)-new Date(a.date));
+  const dir=evSortState.napomenutia==='desc'?-1:1;
+  const sorted=[...warnings].sort((a,b)=>(_parseEvDate(a.date)-_parseEvDate(b.date))*dir);
   if(!sorted.length){el.innerHTML='<div class="empty"><div class="big">✅</div>Žiadne napomenutia.</div>';return;}
   const rows=sorted.map(w=>{
     const ms=monthsSince(w.date);
@@ -1906,7 +1958,8 @@ function renderEvidenciaNapomenutia(){
     if(w.status==='active')_zrusCell+='<br><button class="btn btn-sm btn-secondary" style="font-size:10px" onclick="openResolveModal(\'' +_safe+ '\')">Zrušiť</button>';
     return`<tr class="${_rowClass}"><td><strong>${w.person}</strong></td><td>${formatWarnDate(w.date)}</td><td>${_wpos}</td><td>${_reason}</td><td>${_zrusCell}</td><td><input type="text" value="${_note}" onchange="saveEvPoznamka('nap_${w.id}',this.value)" style="width:100%;border:1px solid var(--gray2);border-radius:4px;padding:3px 6px;font-size:11px;background:transparent"></td><td style="white-space:nowrap"><button class="btn btn-sm btn-secondary" onclick="editWarning('${w.id}')" style="margin-right:4px">Upraviť</button><button class="btn btn-sm btn-danger" onclick="deleteWarning('${w.id}')">&#x2715;</button></td></tr>`;
   });
-  el.innerHTML='<div class="table-wrap"><table><thead><tr><th>Meno</th><th>Dátum</th><th>Poz.</th><th>Za čo</th><th>Zrušené k</th><th>Poznámka</th><th></th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
+  const dateHdr='<th style="cursor:pointer;user-select:none" onclick="toggleEvSort(\'napomenutia\')" title="Klik pre zoradenie">Dátum'+_evSortIcon('napomenutia')+'</th>';
+  el.innerHTML='<div class="table-wrap"><table><thead><tr><th>Meno</th>'+dateHdr+'<th>Poz.</th><th>Za čo</th><th>Zrušené k</th><th>Poznámka</th><th></th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
 }
 function renderEvidenciaMesiaca(){
   const el=document.getElementById('ev-mesiac');if(!el)return;
