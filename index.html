@@ -1895,8 +1895,13 @@ function renderEvaluation(){
       actionCell = '<div class="tf-admin-only" style="margin-bottom:6px;padding:6px 8px;background:#E6F1FB;border:1px solid #B4D2F0;border-radius:6px;font-size:10px;color:#0d4b8c;line-height:1.3;text-align:left"><strong>⬆ Povýšiť na '+_target+'</strong></div>' + actionCell;
     }
     // Pripravený na zníženie (admin) — červený box pri osobe (napomenutie 3/3)
-    if(aw && ms>=3 && !isOwner(p.name)){
-      actionCell = '<div class="tf-admin-only" style="margin-bottom:6px;padding:6px 8px;background:#FCEBEB;border:1px solid #F4B6B6;border-radius:6px;font-size:10px;color:#A32D2D;line-height:1.3;text-align:left"><strong>⬇ Znížiť pozíciu</strong></div>' + actionCell;
+    // Výnimka: ak osoba teraz spĺňa, Znížiť nezobrazujeme (treba zrušiť napomenutie, nie znížiť).
+    if(aw && ms>=3 && !isOwner(p.name) && !s.ok){
+      // Cieľová pozícia — najbližšia nižšia v rámci kariérnej cesty
+      const _pathAll=isVIP(p.pos)?["VIP IV","VIP III","VIP II","VIP I","SC","C","TR"]:["P","SD","MD","SM","EM","TL","SC","C","TR"];
+      const _ciA=_pathAll.indexOf(p.pos);
+      const _demotionTarget=(_ciA>=0&&_ciA<_pathAll.length-1)?_pathAll[_ciA+1]:'TR';
+      actionCell = '<div class="tf-admin-only" style="margin-bottom:6px;padding:6px 8px;background:#FCEBEB;border:1px solid #F4B6B6;border-radius:6px;font-size:10px;color:#A32D2D;line-height:1.3;text-align:left"><strong>⬇ Znížiť na '+_demotionTarget+'</strong></div>' + actionCell;
     }
     // Akékoľvek aktívne napomenutie podfarbí riadok (aj keď momentálne plní vlastné FJ — napr. PB napomenutie).
     const rowCls=s.grace?'eval-row-ok':(aw?((!s.ok&&ms>=3)?'eval-row-danger':'eval-row-warn'):!s.ok?'eval-row-fail':(pr.canPromote===true||(pr.multiPath&&pr.paths?.length))?'eval-row-promo':'eval-row-ok');
@@ -1964,7 +1969,7 @@ function renderEvaluation(){
         : 'Nevyhodnocuje sa.';
       _ownFjCell=`<span class="fj-cell fj-neutral" data-tip="${_tipEsc(_graceTip)}" title="${_tipEsc(_graceTip)}" style="cursor:help">${p.ownFJ.toFixed(2)}</span>`;
     } else if(p.isBrutto){
-      // TR - BRUTTO režim
+      // TR - BRUTTO režim (prvoráz na TR)
       const _cum=(typeof p.cumulativeBrutto==='number')?p.cumulativeBrutto:0;
       const _need=400;
       const _remaining=Math.max(0,_need-_cum);
@@ -1975,6 +1980,20 @@ function renderEvaluation(){
       const _cls=_cum>=_need?'fj-ok':'fj-neutral';
       _ownFjCell='<span class="fj-cell '+_cls+'" data-tip="'+_tipEsc(_bruttoTip)+'" title="'+_tipEsc(_bruttoTip)+'" style="cursor:help">'+p.ownFJ.toFixed(2)+'</span>'+
         ' <span class="badge badge-orange" style="font-size:9px;margin-left:3px;vertical-align:middle">BRUTTO</span>';
+    } else if(p.pos==='TR' && getLatestDemotionToTR(p.name)){
+      // TR - padnutý z vyššej pozície → NETTO režim (400 FJ NETTO od pádu)
+      const _dem=getLatestDemotionToTR(p.name);
+      const _nettoSince=(typeof nettoFJSince==='function')?nettoFJSince(p.name,_dem.date):0;
+      const _need=400;
+      const _remaining=Math.max(0,_need-_nettoSince);
+      const _nettoTip='Vlastné FJ – NETTO (vrátený TR)\n'
+        +'Od pádu: '+formatDmy(_dem.date)+'\n'
+        +'Plávajúci Q (3m): '+p.ownFJ.toFixed(2)+' FJ\n'
+        +'Kumulatívne NETTO od pádu: '+_nettoSince.toFixed(2)+' / '+_need+' FJ\n'
+        +(_nettoSince>=_need?'✓ Spĺňa na povýšenie späť na C':'Chýba: '+_remaining.toFixed(2)+' FJ');
+      const _cls=_nettoSince>=_need?'fj-ok':'fj-neutral';
+      _ownFjCell='<span class="fj-cell '+_cls+'" data-tip="'+_tipEsc(_nettoTip)+'" title="'+_tipEsc(_nettoTip)+'" style="cursor:help">'+p.ownFJ.toFixed(2)+'</span>'+
+        ' <span class="badge badge-blue" style="font-size:9px;margin-left:3px;vertical-align:middle">NETTO (po páde)</span>';
     } else {
       const _extra=(coef<1 && currentUserRole==='admin')?`zľava ${Math.round(coef*100)}%`:'';
       _ownFjCell=fjCell(p.ownFJ,effFJ,'Vlastné FJ',_extra);
@@ -2288,7 +2307,7 @@ function evQParse(rows){
     if(!nm)continue;
     const nh=normH(nm);
     if(nh.includes('sucet')||nh.includes('spolu')||nh.includes('pool')||nh.includes('priama'))continue;
-    const indent=raw.length-raw.replace(/^[\s ]+/,'').length;
+    const indent=raw.length-raw.replace(/^[\s ]+/,'').length;
     const c={CC:0,VP:0,IS:0};
     for(const t of TYPES){
       if(tCols[t]<0)continue;
@@ -5488,7 +5507,7 @@ function stratRemoveGroup(id){
 }
 // Export CSV (oddeľovač ; + BOM pre Excel)
 function _csvDownload(name,rows){
-  const csv=''+rows.map(r=>r.map(v=>String(v===null||v===undefined?'':v).replace(/;/g,',')).join(';')).join('\n');
+  const csv='﻿'+rows.map(r=>r.map(v=>String(v===null||v===undefined?'':v).replace(/;/g,',')).join(';')).join('\n');
   const a=document.createElement('a');
   a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
   a.download=name;
