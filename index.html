@@ -9,7 +9,7 @@
 :root{
   --green:#3CD64E;--green-dark:#0E3318;--green-pale:#e8f8ee;--green-mid:#2f9e44;
   --green-border:#d8e8dd;--green-tint:#f1f7f2;
-  --black:#0E3318;--white:#ffffff;--gray:#f4f4f4;--gray2:#e8e8e8;--gray3:#999;--gray4:#555;
+  --black:#0E3318;--white:#ffffff;--gray:#f4f4f4;--gray2:#e8e8e8;--gray3:#6b6b6b;--gray4:#555;
   --red:#e53935;--red-pale:#ffeaea;--orange:#f57c00;--orange-pal:#fff3e0;--blue:#1565c0;--blue-pale:#e3f0ff;
   --font-head:'Archivo',sans-serif;--font-mono:'Archivo',sans-serif;
   --radius:10px;--shadow:0 2px 12px rgba(0,0,0,0.08);
@@ -322,6 +322,52 @@ body.tf-readonly .prispevok-cell:hover{transform:none;box-shadow:none}
 
 /* Tabler ikony fallback - ak by sa nenačítala CDN, neukáže nič ale neflashne raw text */
 i[class^="ti-"],i[class*=" ti-"]{font-style:normal;display:inline-flex;align-items:center}
+
+/* ============= JEMNÉ VYLADENIE (polish) ============= */
+/* Browser detaily zladené s farbami appky */
+::selection{background:#bfeccb;color:var(--green-dark)}
+input,textarea{caret-color:var(--green-mid)}
+html{scrollbar-color:#b9cfc0 transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#c4d4c9;border-radius:6px;border:2px solid #f7f7f5}
+::-webkit-scrollbar-thumb:hover{background:#a3bcab}
+.sidebar::-webkit-scrollbar-thumb{background:#2a5435;border-color:var(--black)}
+.table-wrap::-webkit-scrollbar-thumb,.tbl-wrap-scroll::-webkit-scrollbar-thumb{border-color:#fff}
+/* Viditeľný focus pre klávesnicu, zladený so zelenou */
+button:focus-visible,.btn:focus-visible,.btn-new:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--green-mid);outline-offset:2px}
+input:focus-visible,textarea:focus-visible{outline:none}
+.form-group input:focus,.form-group select:focus,.form-group textarea:focus{border-color:var(--green-mid);box-shadow:0 0 0 3px rgba(60,214,78,0.14)}
+.search-bar input:focus,.search-bar select:focus{outline:none;border-color:var(--green-mid);box-shadow:0 0 0 3px rgba(60,214,78,0.14)}
+/* Čísla v tabuľkách sadnú pod seba (tabulárne číslice) */
+table td,table th,.prispevky-table td,.tbl-new td,.stat-card .val,.metric-card .metric-value,.fj-cell,.crm-card .crm-amount{font-variant-numeric:tabular-nums}
+/* Hover nezhasína podfarbenie varovných riadkov */
+tr.warning-row:hover td{background:#fdf5e1}
+tr.danger-row:hover td{background:#fdecec}
+/* Menej pohybu pre citlivých používateľov */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0.01ms !important;animation-duration:0.01ms !important}}
+/* Mobil a tablet: bočný panel sa zmení na horný pás s posuvnou navigáciou */
+@media (max-width:860px){
+  .app{grid-template-columns:1fr}
+  .sidebar{position:sticky;top:0;height:auto;z-index:50;box-shadow:0 2px 10px rgba(0,0,0,0.18)}
+  .sidebar-logo{padding:10px 14px 8px;border-bottom:none}
+  .sidebar-logo img{max-height:36px;width:auto}
+  .sidebar-logo .sub{display:none}
+  .nav{display:flex;overflow-x:auto;padding:0 8px 10px;gap:2px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .nav::-webkit-scrollbar{display:none}
+  .nav-item{flex:0 0 auto;border-left:none;border-radius:8px;padding:9px 13px;font-size:12.5px;white-space:nowrap}
+  .main{padding:16px 14px}
+  .page-head h2,.page-header h2{font-size:22px}
+  .page-head{margin-bottom:14px}
+  .modal{padding:20px 16px}
+  .stats-grid,.metric-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+  /* rola + odhlásenie v jednom kompaktnom riadku */
+  #tf-user-panel{margin-top:0 !important;padding:0 14px 10px !important;border-top:none !important;display:flex;align-items:center;gap:10px}
+  #tf-user-panel>div{margin-bottom:0 !important}
+  #tf-user-panel button{width:auto !important;padding:5px 12px !important}
+  /* tlačidlo Nahlásiť chybu nesmie prekrývať hornú lištu */
+  #bug-report-btn{top:auto !important;bottom:14px !important;right:14px !important}
+}
 
 </style>
 </head>
@@ -1897,10 +1943,10 @@ function renderEvaluation(){
     // Pripravený na zníženie (admin) — červený box pri osobe (napomenutie 3/3)
     // Výnimka: ak osoba teraz spĺňa, Znížiť nezobrazujeme (treba zrušiť napomenutie, nie znížiť).
     if(aw && ms>=3 && !isOwner(p.name) && !s.ok){
-      // Cieľová pozícia — najbližšia nižšia v rámci kariérnej cesty
-      const _pathAll=isVIP(p.pos)?["VIP IV","VIP III","VIP II","VIP I","SC","C","TR"]:["P","SD","MD","SM","EM","TL","SC","C","TR"];
-      const _ciA=_pathAll.indexOf(p.pos);
-      const _demotionTarget=(_ciA>=0&&_ciA<_pathAll.length-1)?_pathAll[_ciA+1]:'TR';
+      // Cieľová pozícia = NAJVYŠŠIA pozícia na danej kariérnej ceste, pre ktorú aktuálne spĺňa podmienky
+      // (podľa kariérneho dodatku: "bude znížený na pozíciu, pre ktorú aktuálne spĺňa podmienky")
+      // splnaStatutCell už toto počíta cez bestPositionForCesta(...)
+      const _demotionTarget=splnaStatutCell&&splnaStatutCell!==p.pos?splnaStatutCell:'TR';
       actionCell = '<div class="tf-admin-only" style="margin-bottom:6px;padding:6px 8px;background:#FCEBEB;border:1px solid #F4B6B6;border-radius:6px;font-size:10px;color:#A32D2D;line-height:1.3;text-align:left"><strong>⬇ Znížiť na '+_demotionTarget+'</strong></div>' + actionCell;
     }
     // Akékoľvek aktívne napomenutie podfarbí riadok (aj keď momentálne plní vlastné FJ — napr. PB napomenutie).
@@ -2898,13 +2944,13 @@ function renderPrispevky(){
   // Skupina 2 — Faktúry (kvartálne, prvé hore)
   html+=renderPrispevkyFakt(year);
   // ===== KANCELÁRIE BA ===== (nadpis až po faktúrach)
-  html+='<div style="border-left:4px solid var(--green);padding:8px 14px;margin:26px 0 14px;background:#f4faf5;border-radius:0 8px 8px 0"><div style="font-weight:800;font-size:16px;color:var(--green-dark)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="9" y1="7" x2="9.01" y2="7"></line><line x1="15" y1="7" x2="15.01" y2="7"></line><line x1="9" y1="11" x2="9.01" y2="11"></line><line x1="15" y1="11" x2="15.01" y2="11"></line><path d="M9 22v-4h6v4"></path></svg>Kancelárie BA</div><div style="font-size:12px;color:var(--gray3);margin-top:2px">Spravuje <strong>K. Veselská</strong></div><div style="font-size:12px;color:var(--gray3);margin-top:4px">Jednodňový prenájom: <strong>28 €</strong></div><div style="font-size:12px;color:var(--gray3);margin-top:2px">Prenájom na 1 meeting (max 3 h): <strong>9 €</strong></div></div>';
+  html+='<div style="border-left:4px solid var(--green);padding:8px 14px;margin:26px 0 14px;background:#f4faf5;border-radius:0 8px 8px 0"><div style="font-weight:800;font-size:16px;color:var(--green-dark)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="9" y1="7" x2="9.01" y2="7"></line><line x1="15" y1="7" x2="15.01" y2="7"></line><line x1="9" y1="11" x2="9.01" y2="11"></line><line x1="15" y1="11" x2="15.01" y2="11"></line><path d="M9 22v-4h6v4"></path></svg>Kancelárie BA</div><div style="font-size:12px;color:var(--gray3);margin-top:2px">Spravuje <strong>K. Veselská</strong></div><div style="font-size:12px;color:var(--gray3);margin-top:4px">Jednodňový prenájom: <strong>28 €</strong></div><div style="font-size:12px;color:var(--gray3);margin-top:2px">Prenájom na 1 meeting (max 3 h): <strong>14 €</strong></div></div>';
   // Skupina 3 — Fix preddavky BA
   html+=renderPrispevkyFixPreddavky(year);
   // Skupina 1 — Fix prenájom
   html+=renderPrispevkyFix(year);
   // ===== KANCELÁRIE TN =====
-  html+='<div style="border-left:4px solid var(--green);padding:8px 14px;margin:26px 0 14px;background:#f4faf5;border-radius:0 8px 8px 0"><div style="font-weight:800;font-size:16px;color:var(--green-dark)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="9" y1="7" x2="9.01" y2="7"></line><line x1="15" y1="7" x2="15.01" y2="7"></line><line x1="9" y1="11" x2="9.01" y2="11"></line><line x1="15" y1="11" x2="15.01" y2="11"></line><path d="M9 22v-4h6v4"></path></svg>Kancelárie TN</div><div style="font-size:12px;color:var(--gray3);margin-top:2px">Spravuje <strong>K. Cucíková</strong></div><div style="font-size:12px;color:var(--gray3);margin-top:4px">Jednodňový prenájom: <strong>17 €</strong></div><div style="font-size:12px;color:var(--gray3);margin-top:2px">Prenájom na 1 meeting (max 3 h): <strong>14 €</strong></div></div>';
+  html+='<div style="border-left:4px solid var(--green);padding:8px 14px;margin:26px 0 14px;background:#f4faf5;border-radius:0 8px 8px 0"><div style="font-weight:800;font-size:16px;color:var(--green-dark)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="9" y1="7" x2="9.01" y2="7"></line><line x1="15" y1="7" x2="15.01" y2="7"></line><line x1="9" y1="11" x2="9.01" y2="11"></line><line x1="15" y1="11" x2="15.01" y2="11"></line><path d="M9 22v-4h6v4"></path></svg>Kancelárie TN</div><div style="font-size:12px;color:var(--gray3);margin-top:2px">Spravuje <strong>K. Cucíková</strong></div><div style="font-size:12px;color:var(--gray3);margin-top:4px">Jednodňový prenájom: <strong>17 €</strong></div><div style="font-size:12px;color:var(--gray3);margin-top:2px">Prenájom na 1 meeting (max 3 h): <strong>9 €</strong></div></div>';
   html+=renderPrispevkyTNNew(year);
   // Starý podielový model TN (do 30.6.2026) sa už nezobrazuje — dáta ostávajú uložené.
   c.innerHTML=html;
